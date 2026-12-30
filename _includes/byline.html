@@ -1,0 +1,6 @@
+<div class="byline">
+  <time datetime="{{ include.post.date | date: '%Y-%m-%d' }}">{{ include.post.date | date: '%Y.%m.%d' }}</time>
+  {% for tag in include.post.tags %}
+    <a rel="tag" href="{{ '/tags/' | relative_url }}#tag-{{ tag | url_encode | replace: '+', '%20' }}">#{{ tag | escape }}</a>
+  {% endfor %}
+</div>

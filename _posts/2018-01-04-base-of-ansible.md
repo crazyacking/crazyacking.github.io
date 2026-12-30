@@ -1,6 +1,6 @@
 ---
-title: about ansible
-description: Ansible is designed around the way people work and the way people work together.
+title: Ansible 使用笔记（待补充）
+description: 这篇笔记目前只有提纲。
 categories:
  - ansible
 tags: ansible

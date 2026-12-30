@@ -6,10 +6,12 @@
 # Site
 title: 知寒
 subtitle:
-description: Thoughts, Stories and Ideas.
+description: Dylan 的技术笔记，记录数据库、网络与算法实践。
 author: Dylan
+repository: crazyacking/crazyacking.github.io
+github_username: crazyacking
 # Support language: de, en, fr-FR, id, ja, ko, pt-BR, pt, ru, zh-Hans, zh-hk, zh-tw
-language: en
+language: zh-Hans
 date_format: '%Y-%m-%d'
 
 # URL
@@ -32,7 +34,7 @@ paginate: 10
   #paginate_path: "/page:num/"
 
 # Handling Reading
-exclude: [".rvmrc", ".rbenv-version", "README.md", "Rakefile", "changelog.md", "Gemfile", "Gemfile.lock", "README_en.md"]
+exclude: [".rvmrc", ".rbenv-version", "README.md", "Rakefile", "changelog.md", "Gemfile", "Gemfile.lock", "README.en.md", "_posts/assert", "vendor"]
 
 # Separator
 #excerpt_separator: <!-- more -->
@@ -69,6 +71,7 @@ plugins:
 # - jemoji
  - jekyll-sitemap
  - jekyll-feed
+ - jekyll-paginate
 
 # ---------------------------------------------------------------
 # Site Information Settings
@@ -118,7 +121,7 @@ index_with_subtitle: false
 menu:
   home: /
   #categories: /categories/
-  #about: /about/
+  about: /cv/
   archives: /archives/
   tags: /tags/
   #sitemap: /sitemap.xml
@@ -700,7 +703,3 @@ images: assets/images
 
 # Theme version
 version: 5.1.1
-
-# support relative path [add by crazyacking]
-gems:
-   - jekyll-postfiles

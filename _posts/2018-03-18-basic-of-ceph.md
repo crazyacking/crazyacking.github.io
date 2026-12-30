@@ -1,6 +1,6 @@
 ---
-title: about ceph
-description: Ceph is a unified, distributed storage system designed for excellent performance, reliability and scalability.
+title: Ceph 集群搭建与运维笔记
+description: 从配置 YUM 源到搭建集群，记录 Ceph 的部署步骤、运维命令和排错方法。
 categories:
  - ceph
 tags: ceph

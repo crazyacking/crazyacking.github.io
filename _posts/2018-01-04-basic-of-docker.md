@@ -1,6 +1,6 @@
 ---
-title: about docker
-description: Docker is an open platform for developers and sysadmins to build, ship, and run distributed applications, whether on laptops, data center VMs, or the cloud.
+title: Docker 常用命令与部署实例
+description: 查看日志、导出镜像、挂载数据卷，以及用 Docker 部署 GitLab、Nexus 和 InfluxDB。
 categories:
  - docker
 tags: docker

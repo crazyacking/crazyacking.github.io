@@ -1,6 +1,13 @@
 ---
-layout: layout
+layout: journal
 ---
 
-{% assign __ = site.data.languages[site.language] %}
-{% include post.html %}
+<article>
+  <h1>{{ page.title | escape }}</h1>
+  {% include byline.html post=page %}
+  <div class="prose">{{ content }}</div>
+</article>
+<nav class="adjacent" aria-label="相邻文章">
+  {% if page.previous %}<a href="{{ page.previous.url | relative_url }}">← {{ page.previous.title | escape }}</a>{% endif %}
+  {% if page.next %}<a rel="next" href="{{ page.next.url | relative_url }}">{{ page.next.title | escape }} →</a>{% endif %}
+</nav>

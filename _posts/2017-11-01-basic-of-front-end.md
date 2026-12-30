@@ -1,9 +1,9 @@
 ---
-title: 初探前端
-description: 如果说html是一个简单的静态网页，就像人素颜一样。css样式会让页面更加酷炫，就像化上妆一样，js让页面可以动态变化，给页面添加了动画效果，检测访客的浏览信息。
+title: 初探前端：从 Weex 到 Vue.js
+description: 一个 Vue.js 组件如何变成手机上的页面？从 Weex 说起，看看 WebView 和 JavaScript 的作用。
 categories:
  - front-end
-tags: front-end, weex, js
+tags: [front-end, weex, js]
 ---
 
 

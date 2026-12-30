@@ -1,0 +1,11 @@
+<section class="post-group" id="{{ include.prefix }}{{ include.label | escape }}">
+  <h2>{{ include.label | escape }}</h2>
+  <ul>
+    {% for item in include.posts %}
+      <li>
+        <time datetime="{{ item.date | date: '%Y-%m-%d' }}">{{ item.date | date: '%Y.%m.%d' }}</time>
+        <a href="{{ item.url | relative_url }}">{{ item.title | escape }}</a>
+      </li>
+    {% endfor %}
+  </ul>
+</section>
