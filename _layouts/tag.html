@@ -1,6 +1,12 @@
 ---
-layout: layout
+layout: journal
 ---
 
-{% assign __ = site.data.languages[site.language] %}
-{% include tag.html %}
+<p><a href="{{ '/tags/' | relative_url }}" data-tag-index>查看全部标签</a></p>
+<script>
+  // NexT bookmarks used /tag/#/name, sometimes with a trailing comma from the old front matter.
+  const oldTag = location.hash.split('/')[1] || '';
+  const tag = oldTag.replace(/^(front-end|weex)(?:%2C|,)$/i, '$1');
+  const index = document.querySelector('[data-tag-index]').href;
+  location.replace(tag ? index + '#tag-' + tag : index);
+</script>

@@ -1,0 +1,2 @@
+# Exercise pagination without changing the published site's page size.
+paginate: 2

@@ -1,6 +1,6 @@
 ---
-title: socks5 协议简介
-description: 或许你没听说过socks5，但你一定听说过ShadowSocks，ShadowSockS内部使用的正是socks5协议。
+title: SOCKS5 协议简介
+description: SOCKS5 和 HTTP 代理有什么不同？通过协议报文，梳理客户端从协商认证到建立连接的过程。
 categories:
  - network
 tags: socks5

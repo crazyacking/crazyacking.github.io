@@ -1,5 +1,28 @@
 ---
-title: tags
-layout: page
-type: tags
+title: 标签
+layout: journal
 ---
+
+<h1 class="sr-only">{{ page.title }}</h1>
+{% assign topics = site.tags | sort %}
+<nav class="topics" aria-label="跳到标签">
+  {% for topic in topics %}
+    <a href="#tag-{{ topic[0] | url_encode | replace: '+', '%20' }}"><span>{{ topic[0] | escape }}</span> <small>{{ topic.last.size }}</small></a>
+  {% endfor %}
+</nav>
+{% for topic in topics %}
+  {% include post-group.html prefix="tag-" label=topic.first posts=topic.last %}
+{% endfor %}
+<script>
+  // Keep unprefixed bookmarks such as /tags/#ceph without shadowing #main or #top.
+  function resolveTagBookmark() {
+    let name;
+    try { name = decodeURIComponent(location.hash.slice(1)); } catch { return; }
+    if (!name || document.getElementById(name)) return;
+    const target = document.getElementById('tag-' + name);
+    if (target) location.replace('#' + encodeURIComponent(target.id));
+  }
+  // Firefox resets :target if the initial fragment changes before the first paint.
+  window.addEventListener('load', () => requestAnimationFrame(resolveTagBookmark));
+  window.addEventListener('hashchange', resolveTagBookmark);
+</script>

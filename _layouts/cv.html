@@ -1,0 +1,23 @@
+---
+layout: journal
+---
+
+<section class="profile">
+  <div>
+    <h1>{{ page.display_name | escape }}</h1>
+    <p>{{ page.description | escape }}</p>
+    <nav aria-label="个人链接">
+      {% for link in page.links %}
+        <a href="{{ link[1] | escape }}" rel="me">{{ link[0] | escape }}</a>
+      {% endfor %}
+      <a class="blog-link" href="{{ '/' | relative_url }}">技术博客</a>
+      <button data-print hidden>打印 / PDF</button>
+    </nav>
+  </div>
+  {% if page.portrait %}
+    {% assign portrait = page.portrait %}
+    {% unless portrait contains '://' %}{% assign portrait = portrait | relative_url %}{% endunless %}
+    <img src="{{ portrait | escape }}" alt="{{ page.display_name | escape }} 的头像" width="172" height="172" referrerpolicy="no-referrer">
+  {% endif %}
+</section>
+<div class="vita">{{ content }}</div>

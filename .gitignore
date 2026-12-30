@@ -1,4 +1,10 @@
 _site/*
+_preview/
+_tests/node_modules/
+.sass-cache/
+.jekyll-cache/
+.bundle/
+vendor/
 _theme_packages/*
 
 Thumbs.db

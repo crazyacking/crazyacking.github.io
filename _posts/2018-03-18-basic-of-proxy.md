@@ -1,9 +1,9 @@
 ---
-title: about proxy
-description: Ceph is a unified, distributed storage system designed for excellent performance, reliability and scalability.
+title: 用 Nginx 配置正向代理
+description: 把代理规则拆到单独的配置文件里，再看域名解析、缓存和连接超时各自如何设置。
 categories:
  - proxy
-tags: proxy
+tags: [Nginx, proxy]
 photos:
 - 
 ---

@@ -1,6 +1,22 @@
 ---
-layout: layout
+layout: journal
 ---
 
-{% assign __ = site.data.languages[site.language] %}
-{% include index.html %}
+<h1 class="sr-only">{{ site.title | escape }}</h1>
+{% assign posts = paginator.posts | default: site.posts %}
+{% for post in posts %}
+  <article class="entry">
+    <a class="entry-link" href="{{ post.url | relative_url }}">
+      <h2>{{ post.title | escape }}</h2>
+      {% assign summary = post.description | default: post.excerpt | strip_html | strip %}
+      {% if summary != empty %}<p>{{ summary | truncate: 130 | escape }}</p>{% endif %}
+    </a>
+    {% include byline.html post=post %}
+  </article>
+{% endfor %}
+{% if paginator.total_pages > 1 %}
+  <nav class="adjacent" aria-label="翻页">
+    {% if paginator.previous_page %}<a href="{{ paginator.previous_page_path | relative_url }}">← 较新文章</a>{% endif %}
+    {% if paginator.next_page %}<a rel="next" href="{{ paginator.next_page_path | relative_url }}">更早文章 →</a>{% endif %}
+  </nav>
+{% endif %}
