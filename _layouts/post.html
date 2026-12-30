@@ -2,12 +2,15 @@
 layout: journal
 ---
 
-<article>
-  <h1>{{ page.title | escape }}</h1>
-  {% include byline.html post=page %}
+<article class="post">
+  <header>
+    <h1>{{ page.title | escape }}</h1>
+    {% if page.description %}<p>{{ page.description | escape }}</p>{% endif %}
+    {% include byline.html post=page %}
+  </header>
   <div class="prose">{{ content }}</div>
 </article>
 <nav class="adjacent" aria-label="相邻文章">
-  {% if page.previous %}<a href="{{ page.previous.url | relative_url }}">← {{ page.previous.title | escape }}</a>{% endif %}
-  {% if page.next %}<a rel="next" href="{{ page.next.url | relative_url }}">{{ page.next.title | escape }} →</a>{% endif %}
+  {% if page.previous %}<a rel="prev" href="{{ page.previous.url | relative_url }}"><small>← 上一篇</small>{{ page.previous.title | escape }}</a>{% endif %}
+  {% if page.next %}<a rel="next" href="{{ page.next.url | relative_url }}"><small>下一篇 →</small>{{ page.next.title | escape }}</a>{% endif %}
 </nav>

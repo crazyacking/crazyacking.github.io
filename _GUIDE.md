@@ -1,4 +1,4 @@
-# 知寒：预览、修改和上线
+# Dylan Jiang's blog：预览、修改和上线
 
 这是现有 `crazyacking/crazyacking.github.io` 的本地改版分支 `preview/blog-cv`。
 Jekyll 根据 `_posts` 自动生成首页、归档、标签和搜索索引。简历在同一仓库中，路径是 `/cv/`。

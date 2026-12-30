@@ -4,10 +4,10 @@
 # ---------------------------------------------------------------
 
 # Site
-title: 知寒
+title: "Dylan Jiang's blog"
 subtitle:
-description: Dylan 的技术笔记，记录数据库、网络与算法实践。
-author: Dylan
+description: Dylan Jiang 的技术笔记，记录数据库、网络与算法实践。
+author: Dylan Jiang
 repository: crazyacking/crazyacking.github.io
 github_username: crazyacking
 # Support language: de, en, fr-FR, id, ja, ko, pt-BR, pt, ru, zh-Hans, zh-hk, zh-tw
@@ -81,7 +81,7 @@ plugins:
 favicon: /assets/favicon.ico
 
 # Set default keywords (Use a comma to separate)
-keywords: "知寒, 北岛知寒, crazyacking, 姜杉彪"
+keywords: "Dylan Jiang, crazyacking, 姜杉彪"
 
 # Set rss to false to disable feed link.
 # Leave rss as empty to use site's feed link.

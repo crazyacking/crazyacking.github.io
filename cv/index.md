@@ -1,7 +1,7 @@
 ---
 layout: cv
-title: Dylan 的简历
-display_name: Dylan
+title: Dylan Jiang 的简历
+display_name: Dylan Jiang
 portrait: "https://avatars.githubusercontent.com/u/11402371?s=400"
 description: 程序员，开源爱好者。喜欢用 C++、Go 和 Rust 写代码，关注数据库高可用、网络协议与算法。
 links:

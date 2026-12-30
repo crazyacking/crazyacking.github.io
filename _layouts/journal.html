@@ -17,24 +17,20 @@
 </head>
 <body id="top"{% if page.layout == 'cv' %} class="resume"{% endif %}>
   <a class="skip" href="#main">跳到正文</a>
+  {% capture magnifier %}<svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></svg>{% endcapture %}
   <header class="masthead">
-    <a class="brand" href="{{ '/' | relative_url }}" rel="home">
-      <img src="{{ '/assets/zhihan.svg' | relative_url }}" alt="" width="42" height="34">
-      {{ site.title | escape }}
-    </a>
+    <a class="brand" href="{{ '/' | relative_url }}" rel="home" title="首页">{{ site.title | escape }}</a>
     <nav aria-label="站点导航">
-      <a href="{{ '/archives/' | relative_url }}"{% if page.url == '/archives/' %} aria-current="page"{% endif %}>
-        <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v12h14V8m-9 5h4"/></svg>归档
+      <a href="{{ '/archives/' | relative_url }}" aria-label="归档" title="归档"{% if page.url == '/archives/' %} aria-current="page"{% endif %}>
+        <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="4.5" rx="1"/><path d="M5 8.5V19q0 1 1 1h12q1 0 1-1V8.5M10 13h4"/></svg>
       </a>
-      <a href="{{ '/tags/' | relative_url }}"{% if page.url == '/tags/' %} aria-current="page"{% endif %}>
-        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4h8l9 9-8 8-9-9Z"/><circle cx="8.5" cy="8.5" r="1"/></svg>标签
+      <a href="{{ '/tags/' | relative_url }}" aria-label="标签" title="标签"{% if page.url == '/tags/' %} aria-current="page"{% endif %}>
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3.5 5q0-1.5 1.5-1.5h6.5l9 9q1 1 0 2l-6 6q-1 1-2 0l-9-9Z"/><circle cx="8" cy="8" r="1"/></svg>
       </a>
-      <a href="{{ '/cv/' | relative_url }}"{% if page.url == '/cv/' %} aria-current="page"{% endif %}>
-        <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="7.5" r="4"/><path d="M4.5 21a7.5 7.5 0 0 1 15 0"/></svg>简历
+      <a href="{{ '/cv/' | relative_url }}" aria-label="简历" title="简历"{% if page.url == '/cv/' %} aria-current="page"{% endif %}>
+        <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="7.5" r="4"/><path d="M4.5 20q1-6 7.5-6t7.5 6"/></svg>
       </a>
-      <button data-open-search aria-label="搜索文章" title="搜索文章 (/)" aria-haspopup="dialog" hidden>
-        <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>
-      </button>
+      <button data-open-search aria-label="搜索文章" title="搜索文章 (/)" aria-keyshortcuts="/" aria-haspopup="dialog" hidden>{{ magnifier }}</button>
       <button data-toggle-theme aria-label="切换深色模式" title="切换深色模式" hidden>
         <svg class="moon" aria-hidden="true" viewBox="0 0 24 24"><path d="M20.7 14a9 9 0 0 1-10.9-10.8A9 9 0 1 0 20.7 14Z"/></svg>
         <svg class="sun" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
@@ -50,8 +46,9 @@
   </footer>
   <dialog aria-label="搜索文章" data-index="{{ '/search.xml' | relative_url }}">
     <form role="search">
-      <input type="search" aria-label="搜索词" placeholder="搜索标题、标签或正文" autocomplete="off" enterkeyhint="go" autofocus>
-      <button type="button" aria-label="关闭搜索">
+      {{ magnifier }}
+      <input type="text" inputmode="search" aria-label="搜索标题、标签或正文" placeholder="搜索标题和正文" autocomplete="off" enterkeyhint="go" autofocus>
+      <button type="button" aria-label="关闭搜索" title="关闭搜索 (Esc)">
         <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m5 5 14 14m0-14L5 19"/></svg>
       </button>
     </form>
