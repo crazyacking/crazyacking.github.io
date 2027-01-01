@@ -1,13 +1,13 @@
 # Dylan Jiang's blog：预览、修改和上线
 
-这是现有 `crazyacking/crazyacking.github.io` 的本地改版分支 `preview/blog-cv`。
+这是 `crazyacking/crazyacking.github.io` 的维护指南。以下命令均在当前仓库根目录（`_GUIDE.md` 所在目录）执行。
 Jekyll 根据 `_posts` 自动生成首页、归档、标签和搜索索引。简历在同一仓库中，路径是 `/cv/`。
 
 ## 先看效果
 
-在 Finder 中打开 `_preview/index.html` 或 `_preview/cv/index.html`，无需启动服务。
-这是本次构建的快照，不会跟随源文件更新。不要上传 `_preview` 或 `_site`。
-默认头像来自 GitHub，加载时需要网络。
+`_preview/` 是随 Git 仓库提供的静态快照。在 Finder 中打开 `_preview/index.html`（博客首页）或 `_preview/cv/index.html`（简历），无需启动服务。默认头像来自 GitHub，加载时需要网络。
+
+快照不会随源文件自动更新。要查看本地修改，请按下方[实时预览](#可选修改后实时预览)的步骤启动 Jekyll。它默认生成 `_site/`，不要提交该目录，也不要直接用它覆盖 `_preview/`。更新快照后，请先验证本地打开时样式、导航和搜索正常，再提交 `_preview/`。
 
 ## 修改内容
 
@@ -33,7 +33,6 @@ tags: [Go, 数据库]
 本地实时预览需要 Ruby 3.3 和 Bundler。只发布到 GitHub Pages 则无需在本机安装它们。
 
 ```sh
-cd ~/Projects/zhihan-pages
 bundle config set --local path vendor/bundle
 bundle install
 bundle exec jekyll serve
@@ -60,9 +59,8 @@ bundle exec node --test _tests/blog.test.cjs
 3. 在终端进入本地分支，检查变更。若 Git 尚不能向 GitHub 推送，先运行 `gh auth login`，选择 GitHub.com、HTTPS 和浏览器登录，确认用 `crazyacking` 账号授权 Git。
 
 ```sh
-cd ~/Projects/zhihan-pages
 git status -sb
-git add .gitignore Gemfile _config.yml _layouts _includes _posts _tests assets about archives tag tags cv search.xml
+git add .gitignore Gemfile _config.yml _layouts _includes _posts _preview _tests assets about archives tag tags cv search.xml
 git diff --cached --stat
 ```
 

@@ -1,0 +1,1165 @@
+<?xml version="1.0" encoding="utf-8"?><feed xmlns="http://www.w3.org/2005/Atom" ><generator uri="https://jekyllrb.com/" version="3.10.0">Jekyll</generator><link href="/atom.xml" rel="self" type="application/atom+xml" /><link href="/" rel="alternate" type="text/html" /><updated>2026-12-30T15:20:16+08:00</updated><id>/atom.xml</id><title type="html">Dylan Jiang’s blog</title><subtitle>Dylan Jiang 的技术笔记，记录数据库、网络与算法实践。</subtitle><author><name>Dylan Jiang</name></author><entry><title type="html">Ceph 集群搭建与运维笔记</title><link href="/ceph/2018/03/18/basic-of-ceph/" rel="alternate" type="text/html" title="Ceph 集群搭建与运维笔记" /><published>2018-03-18T00:00:00+08:00</published><updated>2018-03-18T00:00:00+08:00</updated><id>/ceph/2018/03/18/basic-of-ceph</id><content type="html" xml:base="/ceph/2018/03/18/basic-of-ceph/"><![CDATA[<p><img src="/assets/images/posts/2018-03-18-basic-of-ceph-1.png" style="zoom:50%" /></p>
+
+<h2 id="搭建ceph">搭建ceph</h2>
+
+<h3 id="环境准备">环境准备</h3>
+
+<p>以下检查的目标是搭建Ceph集群的所有机器。</p>
+
+<p>1.REL发行版&gt;=6.5</p>
+
+<div class="language-bash highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="nb">cat</span> /etc/redhat-release | <span class="nb">cut</span> <span class="nt">-d</span><span class="s2">" "</span> <span class="nt">-f4</span>
+7.4.1708
+</code></pre></div></div>
+
+<p>2.在所有 Ceph 节点上安装 NTP 服务，以免因时钟漂移导致故障</p>
+
+<div class="language-bash highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="nb">sudo </span>yum update
+<span class="nb">sudo </span>yum <span class="nb">install </span>ntp ntpdate ntp-doc
+</code></pre></div></div>
+
+<p>3.安装SSH server</p>
+
+<div class="language-bash highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="nb">sudo </span>yum <span class="nb">install </span>openssh-server
+</code></pre></div></div>
+
+<p>4.开放所需端口</p>
+
+<div class="language-bash highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="c">#若机器使用的是firewalld</span>
+<span class="nb">sudo </span>firewall-cmd <span class="nt">--zone</span><span class="o">=</span>public <span class="nt">--add-port</span><span class="o">=</span>6789/tcp <span class="nt">--permanent</span>
+<span class="nb">sudo </span>firewall-cmd <span class="nt">--zone</span><span class="o">=</span>public <span class="nt">--add-port</span><span class="o">=</span>6789/udp <span class="nt">--permanent</span>
+<span class="nb">sudo </span>firewall-cmd <span class="nt">--permanent</span> <span class="nt">--zone</span><span class="o">=</span>public <span class="nt">--add-port</span><span class="o">=</span>6800-7300/tcp
+<span class="nb">sudo </span>firewall-cmd <span class="nt">--permanent</span> <span class="nt">--zone</span><span class="o">=</span>public <span class="nt">--add-port</span><span class="o">=</span>6800-7300/udp
+<span class="nb">sudo </span>firewall-cmd <span class="nt">--reload</span>
+
+<span class="c">#若机器使用的是iptables</span>
+<span class="nb">sudo </span>iptables <span class="nt">-A</span> INPUT <span class="nt">-i</span> <span class="o">{</span>iface<span class="o">}</span> <span class="nt">-p</span> tcp <span class="nt">-s</span> <span class="o">{</span>ip-address<span class="o">}</span>/<span class="o">{</span>netmask<span class="o">}</span> <span class="nt">--dport</span> 6789 <span class="nt">-j</span> ACCEPT
+<span class="nb">sudo </span>iptables <span class="nt">-A</span> INPUT <span class="nt">-p</span> tcp <span class="nt">--dport</span> 6789:6789 <span class="nt">-j</span> ACCEPT
+<span class="nb">sudo </span>iptables <span class="nt">-A</span> INPUT <span class="nt">-p</span> udp <span class="nt">--dport</span> 6789:6789 <span class="nt">-j</span> ACCEPT
+<span class="nb">sudo </span>iptables <span class="nt">-A</span> INPUT <span class="nt">-p</span> tcp <span class="nt">--dport</span> 6800:7300 <span class="nt">-j</span> ACCEPT
+<span class="nb">sudo </span>iptables <span class="nt">-A</span> INPUT <span class="nt">-p</span> udp <span class="nt">--dport</span> 6800:7300 <span class="nt">-j</span> ACCEPT
+/sbin/service iptables save
+</code></pre></div></div>
+
+<h3 id="yum源准备">YUM源准备</h3>
+
+<p>若集群的机器能够访问公网，推荐使用阿里云源；否则需要手动搭建本地源。</p>
+
+<p>1.Ceph官方源</p>
+
+<div class="language-bash highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="o">[</span>root@localhost yum.repos.d]# <span class="nb">cat </span>ceph.repo
+<span class="o">[</span>Ceph]
+<span class="nv">name</span><span class="o">=</span>Ceph packages <span class="k">for</span> <span class="nv">$basearch</span>
+<span class="nv">baseurl</span><span class="o">=</span>http://download.ceph.com/rpm-jewel/el7/x86_64/
+<span class="nv">enabled</span><span class="o">=</span>1
+<span class="nv">gpgcheck</span><span class="o">=</span>1
+<span class="nb">type</span><span class="o">=</span>rpm-md
+<span class="nv">gpgkey</span><span class="o">=</span>https://download.ceph.com/keys/release.asc
+
+<span class="o">[</span>Ceph-noarch]
+<span class="nv">name</span><span class="o">=</span>Ceph noarch packages
+<span class="nv">baseurl</span><span class="o">=</span>http://download.ceph.com/rpm-jewel/el7/noarch
+<span class="nv">enabled</span><span class="o">=</span>1
+<span class="nv">gpgcheck</span><span class="o">=</span>1
+<span class="nb">type</span><span class="o">=</span>rpm-md
+<span class="nv">gpgkey</span><span class="o">=</span>https://download.ceph.com/keys/release.asc
+
+<span class="o">[</span>ceph-source]
+<span class="nv">name</span><span class="o">=</span>Ceph <span class="nb">source </span>packages
+<span class="nv">baseurl</span><span class="o">=</span>http://download.ceph.com/rpm-jewel/el7/SRPMS
+<span class="nv">enabled</span><span class="o">=</span>1
+<span class="nv">gpgcheck</span><span class="o">=</span>1
+<span class="nb">type</span><span class="o">=</span>rpm-md
+<span class="nv">gpgkey</span><span class="o">=</span>https://download.ceph.com/keys/release.asc
+</code></pre></div></div>
+
+<p>2.阿里云源</p>
+
+<div class="language-shell highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="o">[</span>root@node1 yum.repos.d]# <span class="nb">cat  </span>ceph.repo
+<span class="o">[</span>Ceph]
+<span class="nv">name</span><span class="o">=</span>Ceph packages <span class="k">for</span> <span class="nv">$basearch</span>
+<span class="nv">baseurl</span><span class="o">=</span>http://mirrors.aliyun.com/ceph/rpm-jewel/el7/x86_64/
+<span class="nv">enabled</span><span class="o">=</span>1
+<span class="nv">gpgcheck</span><span class="o">=</span>1
+<span class="nb">type</span><span class="o">=</span>rpm-md
+<span class="nv">gpgkey</span><span class="o">=</span>http://mirrors.aliyun.com/ceph/keys/release.asc
+
+<span class="o">[</span>Ceph-noarch]
+<span class="nv">name</span><span class="o">=</span>Ceph noarch packages
+<span class="nv">baseurl</span><span class="o">=</span>http://mirrors.aliyun.com/ceph/rpm-jewel/el7/noarch/
+<span class="nv">enabled</span><span class="o">=</span>1
+<span class="nv">gpgcheck</span><span class="o">=</span>1
+<span class="nb">type</span><span class="o">=</span>rpm-md
+<span class="nv">gpgkey</span><span class="o">=</span>http://mirrors.aliyun.com/ceph/keys/release.asc
+
+<span class="o">[</span>ceph-source]
+<span class="nv">name</span><span class="o">=</span>Ceph <span class="nb">source </span>packages
+<span class="nv">baseurl</span><span class="o">=</span>http://mirrors.aliyun.com/ceph/rpm-jewel/el7/SRPMS/
+<span class="nv">enabled</span><span class="o">=</span>1
+<span class="nv">gpgcheck</span><span class="o">=</span>1
+<span class="nb">type</span><span class="o">=</span>rpm-md
+<span class="nv">gpgkey</span><span class="o">=</span>http://mirrors.aliyun.com/ceph/keys/release.asc
+</code></pre></div></div>
+
+<p>3.本地源</p>
+
+<div class="language-bash highlighter-rouge"><div class="highlight"><pre class="highlight"><code>本地从poc-ceph下载：
+scp <span class="s2">"root@101.132.192.133:/root/packages/*.rpm"</span> <span class="nb">.</span>
+rsync <span class="nt">-chavzP</span> <span class="nt">--stats</span> <span class="nt">-a</span> <span class="nt">--ignore-existing</span> root@101.132.192.133:/root/packages/<span class="k">*</span>.rpm <span class="nb">.</span>
+
+本地上传到跳板机：
+scp <span class="k">*</span>.rpm root@128.128.98.14:/root/ceph-rpm/dependences/2
+rsync <span class="nt">-chavzP</span> <span class="nt">--stats</span> <span class="nt">-a</span> <span class="nt">--ignore-existing</span> <span class="k">*</span>.rpm root@128.128.98.14:/root/ceph-rpm/dependences
+
+跳板机上传到worker1：
+scp <span class="k">*</span>.rpm root@128.128.98.59:/root/ceph-workspace/rpm/dependences/2
+rsync <span class="nt">-chavzP</span> <span class="nt">--stats</span> <span class="nt">-a</span> <span class="nt">--ignore-existing</span> <span class="k">*</span>.rpm root@128.128.98.59:/root/ceph-workspace/rpm/ceph-yum-repo
+
+createrepo /root/ceph-workspace/rpm/ceph-yum-repo <span class="p">;</span> yum clean all <span class="p">;</span> yum makecache
+
+vim /etc/yum.repos.d/ceph-local.repo
+<span class="o">[</span>ceph-local]
+<span class="nv">name</span><span class="o">=</span>ceph-local
+<span class="nv">baseurl</span><span class="o">=</span>file:///root/ceph-workspace/rpm/ceph-yum-repo
+<span class="nv">gpgcheck</span><span class="o">=</span>0
+<span class="nv">enabled</span><span class="o">=</span>1
+</code></pre></div></div>
+
+<h3 id="开始搭建">开始搭建</h3>
+<p>选择一台机器作为搭建机，开始搭建Ceph集群（以下示例中，搭建机hostname为node1）。
+1.新建ceph安装工作空间</p>
+<div class="language-bash highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="nb">mkdir</span> <span class="nt">-p</span> ~/ceph-workspace/rpm/deploy
+</code></pre></div></div>
+<p>2.复制ceph-deploy到当前目录</p>
+<div class="language-bash highlighter-rouge"><div class="highlight"><pre class="highlight"><code>scp ceph-deploy-1.5.39-0.noarch.rpm root@128.128.98.59:/root/ceph-workspace/rpm/deploy
+</code></pre></div></div>
+<p>3.安装ceph-deploy</p>
+<div class="language-bash highlighter-rouge"><div class="highlight"><pre class="highlight"><code>yum <span class="nt">-y</span> <span class="nb">install </span>ceph-deploy
+</code></pre></div></div>
+<p>4.安装必要依赖</p>
+
+<div class="language-bash highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="c">#先手动安装以下两个依赖</span>
+<span class="nb">cd</span> /root/ceph-workspace/rpm/ceph-yum-repo
+rpm <span class="nt">-ivh</span> userspace-rcu-0.7.16-1.el7.x86_64.rpm
+rpm <span class="nt">-ivh</span> lttng-ust-2.4.1-4.el7.x86_64.rpm
+<span class="c"># 注意：在安装时，如果缺少lib*的依赖，可以安装非lib包。在安装时，一定要找到对应的系统架构。</span>
+</code></pre></div></div>
+
+<p>5.安装ceph软件包</p>
+
+<div class="language-bash highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="c">#ceph-deploy使用安装ceph</span>
+ceph-deploy <span class="nb">install </span>node1
+<span class="c">#手动安装ceph</span>
+yum <span class="nt">-y</span> <span class="nb">install </span>ceph ceph-release ceph-common ceph-radosgw
+</code></pre></div></div>
+
+<p>6.使用ceph-deploy创建集群</p>
+
+<div class="language-bash highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="nb">mkdir</span> <span class="nt">-p</span> ~/my-cluster
+<span class="nb">cd</span> ~/my-cluster
+ceph-deploy new worker1
+</code></pre></div></div>
+
+<p>7.配置集群总配文件</p>
+
+<div class="language-plaintext highlighter-rouge"><div class="highlight"><pre class="highlight"><code>[root@worker1 my-cluster]# pwd
+/root/my-cluster
+[root@worker1 my-cluster]# ls -al
+drwxr-xr-x.  2 root root  4096 5月  10 10:20 .
+dr-xr-x---. 26 root root  4096 5月  10 10:25 ..
+-rw-r--r--.  1 root root   193 5月   9 22:06 bootstrap-monmap.bin
+-rw-------.  1 root root   113 5月  10 10:20 ceph.bootstrap-mds.keyring
+-rw-------.  1 root root    71 5月  10 10:20 ceph.bootstrap-mgr.keyring
+-rw-------.  1 root root   113 5月  10 10:20 ceph.bootstrap-osd.keyring
+-rw-------.  1 root root   113 5月  10 10:20 ceph.bootstrap-rgw.keyring
+-rw-------.  1 root root   129 5月  10 10:20 ceph.client.admin.keyring
+-rw-r--r--.  1 root root   324 5月  10 10:15 ceph.conf
+-rw-r--r--.  1 root root 70384 5月  10 10:22 ceph-deploy-ceph.log
+-rw-------.  1 root root    73 5月  10 10:13 ceph.mon.keyring
+-rw-------.  1 root root   214 5月   9 22:04 cluster.bootstrap.keyring
+
+[root@worker1 my-cluster]# cat ceph.conf
+[global]
+fsid = 90b13213-4dc4-4ac4-a99f-2bad9508088b
+mon_initial_members = worker1
+mon_host = 128.128.98.59
+
+#一台机器上只能安装一个osd
+osd pool default size = 3
+osd max object name len = 256
+osd max object namespace len = 64
+
+auth_cluster_required = cephx
+auth_service_required = cephx
+auth_client_required = cephx
+</code></pre></div></div>
+
+<p>8.创建并初始化mon</p>
+
+<div class="language-plaintext highlighter-rouge"><div class="highlight"><pre class="highlight"><code>ceph-deploy mon create-initial
+</code></pre></div></div>
+
+<p>9.创建并初始化OSD</p>
+
+<div class="language-plaintext highlighter-rouge"><div class="highlight"><pre class="highlight"><code>sudo rm -rf  /var/local/osd0
+sudo rm -rf  /var/local/osd1
+sudo rm -rf  /var/local/osd2
+
+sudo mkdir -p  /var/local/osd0
+sudo mkdir -p  /var/local/osd1
+sudo mkdir -p  /var/local/osd2
+
+sudo chmod 777 /var/local/osd0
+sudo chmod 777 /var/local/osd1
+sudo chmod 777 /var/local/osd2
+
+#创建osd
+ceph-deploy osd prepare worker1:/var/local/osd0
+ceph-deploy osd prepare worker1:/var/local/osd1
+ceph-deploy osd prepare worker1:/var/local/osd2
+
+#激活osd
+ceph-deploy osd activate worker1:/var/local/osd0
+ceph-deploy osd activate worker1:/var/local/osd1
+ceph-deploy osd activate worker1:/var/local/osd2
+</code></pre></div></div>
+
+<p>10.创建元数据服务器</p>
+
+<div class="language-plaintext highlighter-rouge"><div class="highlight"><pre class="highlight"><code>ceph-deploy mds create worker1
+</code></pre></div></div>
+
+<p>11.添加 RGW</p>
+
+<div class="language-plaintext highlighter-rouge"><div class="highlight"><pre class="highlight"><code>ceph-deploy rgw create worker1
+#RGW默认会监听7480端口
+</code></pre></div></div>
+
+<p>12.添加 MONITORS</p>
+
+<div class="language-plaintext highlighter-rouge"><div class="highlight"><pre class="highlight"><code>ceph-deploy mon add worker1
+</code></pre></div></div>
+
+<h2 id="搭建命令汇总">搭建命令汇总</h2>
+
+<div class="language-shell highlighter-rouge"><div class="highlight"><pre class="highlight"><code>ssh-copy-id cephadmin@node1
+
+Host node1
+   Hostname node1
+   User cephadmin
+Host node2
+   Hostname node2
+   User cephadmin
+Host node3
+   Hostname node3
+   User cephadmin
+Host node4
+   Hostname node3
+   User cephadmin
+
+yum <span class="nb">install</span> <span class="k">*</span>argparse<span class="k">*</span> <span class="nt">-y</span>
+<span class="nb">rm</span> <span class="nt">-f</span> /var/run/yum.pid
+yum <span class="nt">--enablerepo</span><span class="o">=</span>Ceph clean metadata
+
+yum remove <span class="nt">-y</span> ceph-common
+ceph-deploy purgedata node1 node2 node3 node4
+ceph-deploy forgetkeys
+ceph-deploy purge node1 node2 node3 node4
+
+<span class="nb">sudo </span>yum update <span class="o">&amp;&amp;</span> <span class="nb">sudo </span>yum <span class="nb">install </span>ceph-deploy
+<span class="nb">mkdir </span>my-cluster
+<span class="nb">cd </span>my-cluster
+ceph-deploy new node1
+
+ceph-deploy <span class="nb">install </span>node1 node2 node3 node4
+
+ceph-deploy mon create-initial
+
+<span class="nb">mkdir</span> <span class="nt">-p</span>  /var/local/osd0
+<span class="nb">chmod </span>777 /var/local/osd0
+
+ceph-deploy osd prepare node2:/var/local/osd0 node3:/var/local/osd1 node4:/var/local/osd2
+ceph-deploy osd activate node2:/var/local/osd0 node3:/var/local/osd1 node4:/var/local/osd2
+ceph-deploy admin node1 node2 node3 node4
+
+ceph-deploy mds create node2
+ceph-deploy rgw create node3
+<span class="c">#然后看rgw的端口号</span>
+
+ceph-deploy <span class="nt">--overwrite-conf</span> mon add node3
+
+ceph-deploy add mon失败: https://www.zybuluo.com/dyj2017/note/920621
+
+ceph-deploy osd prepare node2:/path/to/directory
+
+<span class="nb">sudo </span>rpm <span class="nt">-Uvh</span> <span class="nt">--replacepkgs</span> http://download.ceph.com/rpm-hammer/el7/noarch/ceph-release-1-0.el7.noarch.rpm
+
+<span class="nb">sudo </span>rpm <span class="nt">-Uvh</span> <span class="nt">--replacepkgs</span> <span class="nt">--force</span> https://download.ceph.com/rpm-jewel/el7/noarch/ceph-release-1-0.el7.noarch.rpm
+
+<span class="nb">sudo </span>rpm <span class="nt">-Uvh</span> <span class="nt">--replacepkgs</span> <span class="nt">--force</span> http://download.ceph.com/rpm-jewel/el7/x86_64/ceph-common-10.2.10-0.el7.x86_64.rpm
+<span class="nb">sudo </span>rpm <span class="nt">-Uvh</span> <span class="nt">--replacepkgs</span> <span class="nt">--force</span> http://download.ceph.com/rpm-jewel/el7/x86_64/ceph-base-10.2.10-0.el7.x86_64.rpm
+<span class="nb">sudo </span>rpm <span class="nt">-Uvh</span> <span class="nt">--replacepkgs</span> <span class="nt">--force</span> http://download.ceph.com/rpm-jewel/el7/x86_64/ceph-mds-10.2.10-0.el7.x86_64.rpm
+<span class="nb">sudo </span>rpm <span class="nt">-Uvh</span> <span class="nt">--replacepkgs</span> <span class="nt">--force</span> http://download.ceph.com/rpm-jewel/el7/x86_64/ceph-mon-10.2.10-0.el7.x86_64.rpm
+<span class="nb">sudo </span>rpm <span class="nt">-Uvh</span> <span class="nt">--replacepkgs</span> <span class="nt">--force</span> http://download.ceph.com/rpm-jewel/el7/x86_64/ceph-osd-10.2.10-0.el7.x86_64.rpm
+<span class="nb">sudo </span>rpm <span class="nt">-Uvh</span> <span class="nt">--replacepkgs</span> <span class="nt">--force</span> http://download.ceph.com/rpm-jewel/el7/x86_64/ceph-radosgw-10.2.10-0.el7.x86_64.rpm
+<span class="nb">sudo </span>rpm <span class="nt">-Uvh</span> <span class="nt">--replacepkgs</span> <span class="nt">--force</span> http://download.ceph.com/rpm-jewel/el7/x86_64/ceph-selinux-10.2.10-0.el7.x86_64.rpm
+
+yum <span class="nb">install</span> <span class="k">*</span> <span class="nt">-y</span>
+
+pip uninstall urllib3
+yum <span class="nb">install </span>python-urllib3
+
+pip <span class="nb">install </span>s3cmd
+pip <span class="nb">install </span>awscli
+</code></pre></div></div>
+
+<h2 id="ceph运维">Ceph运维</h2>
+
+<h3 id="文件地址">文件地址</h3>
+
+<p>配置文件</p>
+
+<div class="language-plaintext highlighter-rouge"><div class="highlight"><pre class="highlight"><code>/root/my-cluster/ceph.conf
+#最终以这个为准
+/etc/ceph/{cluster}.conf
+#cephdeploy配置
+/root/.cephdeploy.conf
+</code></pre></div></div>
+
+<p>日志文件</p>
+
+<div class="language-plaintext highlighter-rouge"><div class="highlight"><pre class="highlight"><code>#日志地址
+/var/log/ceph/
+</code></pre></div></div>
+
+<h3 id="运维命令汇总">运维命令汇总</h3>
+
+<div class="language-bash highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="c">#[radosgw-admin命令集] </span>
+<span class="c">#http://docs.ceph.com/docs/giant/man/8/radosgw-admin/</span>
+
+<span class="c">#list bucket</span>
+radosgw-admin bucket list
+<span class="c">#create user</span>
+radosgw-admin user create <span class="nt">--display-name</span><span class="o">=</span><span class="s2">"mengyu"</span> <span class="nt">--uid</span><span class="o">=</span>mengyu
+<span class="c">#user info</span>
+radosgw-admin user info <span class="nt">--uid</span><span class="o">=</span>mengyu
+<span class="c">#create sub user</span>
+radosgw-admin subuser create <span class="nt">--uid</span><span class="o">=</span>mengyu <span class="nt">--subuser</span><span class="o">=</span>mengyu:mengyu02 <span class="nt">--access</span><span class="o">=</span>full
+<span class="c">#remove sub user</span>
+radosgw-admin subuser <span class="nb">rm</span> <span class="nt">--uid</span><span class="o">=</span>mengyu:mengyu02 <span class="o">[</span><span class="nt">--purge-keys</span><span class="o">]</span>
+<span class="c">#modify user info</span>
+radosgw-admin user modify <span class="nt">--uid</span><span class="o">=</span>mengyu <span class="nt">--display-name</span><span class="o">=</span><span class="s2">"jiang"</span>
+radosgw-admin subuser modify <span class="nt">--uid</span><span class="o">=</span>mengyu:mengyu02 <span class="nt">--access</span><span class="o">=</span>full
+<span class="c">#ENABLE/SUSPEND USER</span>
+radosgw-admin user <span class="nb">suspend</span> <span class="nt">--uid</span><span class="o">=</span>mengyu
+radosgw-admin user <span class="nb">enable</span> <span class="nt">--uid</span><span class="o">=</span>mengyu
+<span class="c">#remove user</span>
+radosgw-admin user <span class="nb">rm</span> <span class="nt">--uid</span><span class="o">=</span>mengyu
+<span class="c">#remove user and clear their bucket</span>
+radosgw-admin user <span class="nb">rm</span> <span class="nt">--uid</span><span class="o">=</span>mengyu <span class="nt">--purge-data</span>
+<span class="c">#remove a bucket</span>
+radosgw-admin bucket <span class="nb">rm</span> <span class="nt">--purge-objects</span> <span class="nt">--bucket</span><span class="o">=</span>foo
+<span class="c">#radosgw-admin bucket unlink --bucket=foo</span>
+<span class="c">#show usage information for user</span>
+radosgw-admin usage show <span class="nt">--uid</span><span class="o">=</span>mengyu <span class="nt">--start-date</span><span class="o">=</span>2018-03-12 <span class="nt">--end-date</span><span class="o">=</span>2018-09-14
+<span class="c">#show only summary of usage information for all users</span>
+radosgw-admin usage show <span class="nt">--show-log-entries</span><span class="o">=</span><span class="nb">false</span>
+
+<span class="c">#[ceph命令集]</span>
+<span class="c">#http://docs.ceph.com/docs/master/man/8/ceph/</span>
+<span class="c">#add a bucket</span>
+ceph osd crush add-bucket &lt;name&gt; &lt;<span class="nb">type</span><span class="o">&gt;</span>
+ceph osd crush add-bucket emas-bucket rack
+<span class="c">#view the CRUSH hierarchy for your cluster</span>
+ceph osd crush tree
+
+<span class="c">#Link bucket to specified user</span>
+radosgw-admin bucket <span class="nb">link</span> <span class="nt">--bucket</span><span class="o">=</span>default <span class="nt">--bucket_id</span><span class="o">=</span><span class="s2">"-1"</span> <span class="nt">--uid</span><span class="o">=</span>mengyu
+
+<span class="c">#pool管理</span>
+<span class="c">#创建pool</span>
+ceph osd pool create <span class="o">{</span>pool-name<span class="o">}</span> 64 64
+ceph osd pool create emas 64 64
+<span class="c">#show rados pools</span>
+rados lspools
+<span class="c">#删除pool</span>
+ceph osd pool delete <span class="o">{</span>pool-name<span class="o">}</span> <span class="o">[{</span>pool-name<span class="o">}</span> <span class="nt">--yes-i-really-really-mean-it</span><span class="o">]</span>
+ceph osd pool delete data data <span class="nt">--yes-i-really-really-mean-it</span>
+<span class="c">#show objects in pool</span>
+rados <span class="nt">-p</span> <span class="o">{</span>pool-name<span class="o">}</span> <span class="nb">ls</span>
+
+<span class="c">#读写测试</span>
+rados lspools
+ceph osd pool create emas 64 64
+<span class="nb">echo </span>test-data <span class="o">&gt;</span> testfile.txt
+<span class="c">#写入数据</span>
+rados put <span class="o">{</span>object-name<span class="o">}</span> <span class="o">{</span>file-path<span class="o">}</span> <span class="nt">--pool</span><span class="o">={</span>pool-name<span class="o">}</span>
+rados put test-object testfile.txt <span class="nt">--pool</span><span class="o">=</span>emas
+<span class="c">#读取数据</span>
+rados get <span class="o">{</span>object-name<span class="o">}</span> <span class="o">{</span>file-path<span class="o">}</span> <span class="nt">--pool</span><span class="o">={</span>pool-name<span class="o">}</span>
+rados get test-object <span class="s1">'out.txt'</span> <span class="nt">--pool</span><span class="o">=</span>emas
+rados <span class="nt">-p</span> emas <span class="nb">ls
+</span>ceph osd map emas test-object
+<span class="c">#删除对象</span>
+rados <span class="nb">rm </span>test-object <span class="nt">--pool</span><span class="o">=</span>emas
+
+<span class="c">#[集群管理]</span>
+<span class="c">#查看集群状态</span>
+ceph <span class="nt">-s</span>
+ceph status
+ceph health
+ceph health detail
+ceph mon <span class="nb">stat</span>
+<span class="c">#观察集群内正发生的事件</span>
+ceph <span class="nt">-w</span>
+<span class="c">#检查集群的数据用量</span>
+ceph <span class="nb">df</span>
+<span class="c">#检查osd状态</span>
+ceph osd <span class="nb">ls
+</span>ceph osd <span class="nb">stat
+</span>ceph <span class="nt">--cluster</span><span class="o">=</span>ceph osd <span class="nb">stat</span> <span class="nt">--format</span><span class="o">=</span>json-pretty
+ceph osd tree
+ceph osd dump
+<span class="c">#Ceph CRUSH树状态</span>
+ceph osd tree
+<span class="c">#检查监视器状态</span>
+ceph mon <span class="nb">stat
+</span>ceph mon_status
+ceph mon dump
+<span class="c">#检查监视器的法定人数状态</span>
+ceph quorum_status
+ceph quorum_status <span class="nt">--format</span> json-pretty
+<span class="c">#检查MDS状态</span>
+ceph mds <span class="nb">stat
+</span>ceph mds dump
+<span class="c">#获取归置组信息</span>
+ceph pg dump
+<span class="c">#找出故障归置组</span>
+ceph pg dump_stuck <span class="o">[</span>unclean|inactive|stale|undersized|degraded]
+<span class="c">#查看mon状态 仲裁结果</span>
+ceph daemon mon.node1 mon_status
+
+ceph <span class="nt">--cluster</span><span class="o">=</span>ceph <span class="nt">--admin-daemon</span> /var/run/ceph/ceph-mon.worker1.asok mon_status
+ceph <span class="nt">--cluster</span><span class="o">=</span>ceph <span class="nt">--admin-daemon</span> /var/run/ceph/ceph-mon.worker1.asok mon_status
+
+<span class="c">#列出节点上的磁盘</span>
+ceph-deploy disk list node1
+
+<span class="c">#systemctl命令</span>
+systemctl <span class="nb">enable </span>ceph.target
+systemctl <span class="nb">enable </span>ceph-mon@worker1
+systemctl start ceph-mon@worker1
+
+<span class="c">#更多集群管理操作命令</span>
+http://docs.ceph.com/docs/master/rados/operations/operating/
+</code></pre></div></div>
+
+<h2 id="问题汇总">问题汇总</h2>
+
+<p>1.安装基础依赖包时，要认准对应Linux发行版的包，常见的Linux发行版：el6, el7, arch, debian, fedora.</p>
+
+<ul>
+  <li>切记：不要把<code class="language-plaintext highlighter-rouge">arch</code>的包装到<code class="language-plaintext highlighter-rouge">el6</code>/<code class="language-plaintext highlighter-rouge">el7</code>发型版上，否则会引入很多莫名其妙的依赖；</li>
+  <li>切记：当发现依赖怎么解也解不完时，有可能依赖的上游rpm包是错误的；</li>
+</ul>
+
+<p>2.这两个包是环境相关的包，先把这两个包安装好：</p>
+
+<div class="language-bash highlighter-rouge"><div class="highlight"><pre class="highlight"><code>rpm <span class="nt">-ivh</span> userspace-rcu-0.7.16-1.el7.x86_64.rpm
+rpm <span class="nt">-ivh</span> lttng-ust-2.4.1-4.el7.x86_64.rpm
+</code></pre></div></div>
+
+<p>3.如果有多个网卡，可以把 <code class="language-plaintext highlighter-rouge">public network</code> 写入 Ceph 配置文件的 <code class="language-plaintext highlighter-rouge">[global]</code> 段下。</p>
+
+<div class="language-plaintext highlighter-rouge"><div class="highlight"><pre class="highlight"><code>public network = {ip-address}/{netmask}
+#public network =128.128.98.59/24
+</code></pre></div></div>
+<p>4.Could not find keyring file: /etc/ceph/ceph.client.admin.keyring on host</p>
+
+<p>在执行<code class="language-plaintext highlighter-rouge">ceph-deploy new {hostname}</code>时，会在该执行目录<code class="language-plaintext highlighter-rouge">~/my-cluster</code>下生成一堆keyring文件，把这些文件拷贝到<code class="language-plaintext highlighter-rouge">/etc/ceph/</code>下面即可。</p>
+
+<p>5.health HEALTH_WARN 64 pgs incomplete; 64 pgs stuck inactive; 64 pgs stuck unclean</p>
+
+<p>导致这个问题可能有两个原因：</p>
+
+<ul>
+  <li>
+    <p><code class="language-plaintext highlighter-rouge">~/my-cluster/ceph.conf</code>中的<code class="language-plaintext highlighter-rouge">osd pool default size</code>和实际启动的osd数量不一致，比如这个值为3实际只启动了一个osd；</p>
+  </li>
+  <li>
+    <p>启动osd时，osd目录<code class="language-plaintext highlighter-rouge">/var/local/osd0</code>下已经有脏数据。每次重新创建osd时，请确保该osd目录下是干净的。</p>
+  </li>
+  <li>
+    <p>单机部署时，必须要在ceph.conf中指定osd数量为1（因为默认是3，但一台机器上不能部署3个，因为ceph在计数时是以ip来统计的）。</p>
+  </li>
+</ul>
+
+<p>6.ERROR: osd init failed: (36) File name too long</p>
+
+<ul>
+  <li>出现上述问题的一种原因是：挂载目录的文件系统类型是ext4。修改ceph.conf文件，添加以下内容，重新部署。</li>
+</ul>
+
+<div class="language-plaintext highlighter-rouge"><div class="highlight"><pre class="highlight"><code>osd max object name len = 256
+osd max object namespace len = 64
+</code></pre></div></div>
+
+<p>7.单机版部署的时候，一定要指定osd数量，而且只能为1。</p>
+
+<p>8.ceph的bucket无需设置公开还是私有，因为这个权限是精确到文件级别的，端上在上传文件时会指定文件的权限，bucket无需做任何设定。</p>
+
+<h2 id="参考文档">参考文档</h2>
+
+<ul>
+  <li><a href="http://docs.ceph.org.cn/start/">Ceph中文文档</a></li>
+  <li><a href="https://ivanzz1001.github.io/records/post/ceph/2017/07/14/ceph-install">Ceph离线安装</a></li>
+  <li><a href="https://github.com/ceph/ceph-container">docker安装</a></li>
+  <li><a href="http://blog.chenmiao.cf/2017/08/15/ceph%E7%BB%B4%E6%8A%A4%E7%BB%8F%E9%AA%8C%E6%80%BB%E7%BB%93?">Ceph运维经验</a></li>
+</ul>]]></content><author><name>Dylan Jiang</name></author><category term="ceph" /><category term="ceph" /><summary type="html"><![CDATA[从配置 YUM 源到搭建集群，记录 Ceph 的部署步骤、运维命令和排错方法。]]></summary></entry><entry><title type="html">用 Nginx 配置正向代理</title><link href="/proxy/2018/03/18/basic-of-proxy/" rel="alternate" type="text/html" title="用 Nginx 配置正向代理" /><published>2018-03-18T00:00:00+08:00</published><updated>2018-03-18T00:00:00+08:00</updated><id>/proxy/2018/03/18/basic-of-proxy</id><content type="html" xml:base="/proxy/2018/03/18/basic-of-proxy/"><![CDATA[<p>常用的proxy</p>
+
+<ul>
+  <li>nginx</li>
+  <li>haproxy</li>
+  <li>tinyproxy</li>
+  <li>squid</li>
+</ul>
+
+<p>推荐nginx，参考：https://blog.csdn.net/qq_31666147/article/details/53057287</p>
+
+<p>如果不想写到 ngnix.conf 中，那么可以在相同的目录下建立另外一个文件夹存放单独的文件，比如新建一个  proxy 的子目录，然后再在里面新建文件 prox.conf ，然后添加如下内容：</p>
+
+<div class="language-plaintext highlighter-rouge"><div class="highlight"><pre class="highlight"><code>server {
+	resolver	8.8.8.8;
+	access_log	off;
+	listen	8088;
+	location / {
+		proxy_pass	$scheme://$host$request_uri;
+		proxy_set_header Host $http_host;
+		proxy_buffers	256 4k;
+		proxy_max_temp_file_size	0k;
+	}
+}
+</code></pre></div></div>
+
+<p>接着在 ngnix.conf 的 http 块中添加：</p>
+
+<p>include proxy/*.conf;</p>
+
+<p>将上面文件的配置包含进来。</p>
+
+<p>上面使用谷歌 DNS 8.8.8.8，你可能在本地也需要使用这个 DNS，否则可能会出现 502 的错误。不然可以配置 resolver 地址为你 ISP 分配的 DNS 地址。</p>
+
+<p>配置完后，重启一下 nginx 或 reload 一下即可。</p>
+
+<p>注意：由于 HTTP 代理和 VPN 不一样，后者加密，而前者不加密，所以 HTTP 代理是不能用来 FQ 的。</p>
+
+<p>下面是类似配置内容：</p>
+
+<div class="language-plaintext highlighter-rouge"><div class="highlight"><pre class="highlight"><code>server {
+    resolver 202.106.0.20;
+    resolver_timeout 5s;
+    listen 81;
+    location / {
+        proxy_pass scheme://host$request_uri;
+        proxy_set_header Host $http_host;
+        proxy_buffers 256 4k;
+        proxy_max_temp_file_size 0;
+        proxy_connect_timeout 30;
+        proxy_cache_valid 200 302 10m;
+        proxy_cache_valid 301 1h;
+        proxy_cache_valid any 1m;
+    }
+}
+</code></pre></div></div>
+
+<p>参数解析：
+1，配置 DNS 解析 IP 地址，比如 北京dns，以及超时时间（5秒）。
+resolver 202.106.0.20;
+resolver_timeout 5s;</p>
+
+<p>注意项</p>
+<ol>
+  <li>不能有hostname</li>
+  <li>必须有resolver, 即dns，即上面的x.x.x.x，换成你们的DNS服务器ip即可</li>
+  <li>配置正向代理参数，均是由 Nginx 变量组成。其中 proxy_set_header 部分的配置，是为了解决如果 URL 中带 “.”（点）后 Nginx 503 错误。</li>
+</ol>
+
+<p><code class="language-plaintext highlighter-rouge">proxy_pass $scheme://$host$request_uri</code>; <code class="language-plaintext highlighter-rouge">$http_host</code>和<code class="language-plaintext highlighter-rouge">$request_uri</code>是nginx系统变量，不要想着替换他们，保持原样就OK。
+proxy_set_header Host $http_host;</p>
+
+<ol>
+  <li>配置缓存大小，关闭磁盘缓存读写减少I/O，以及代理连接超时时间。</li>
+</ol>
+
+<div class="language-plaintext highlighter-rouge"><div class="highlight"><pre class="highlight"><code>proxy_buffers 256 4k;
+proxy_max_temp_file_size 0;
+proxy_connect_timeout 30;
+</code></pre></div></div>
+
+<ol>
+  <li>配置代理服务器 Http 状态缓存时间。</li>
+</ol>
+
+<div class="language-plaintext highlighter-rouge"><div class="highlight"><pre class="highlight"><code>proxy_cache_valid 200 302 10m;
+proxy_cache_valid 301 1h;
+proxy_cache_valid any 1m;
+</code></pre></div></div>
+
+<p>三、不支持代理 Https 网站
+因为 Nginx 不支持 CONNECT，所以无法正向代理 Https 网站（网上银行，Gmail）。</p>]]></content><author><name>Dylan Jiang</name></author><category term="proxy" /><category term="Nginx" /><category term="proxy" /><summary type="html"><![CDATA[把代理规则拆到单独的配置文件里，再看域名解析、缓存和连接超时各自如何设置。]]></summary></entry><entry><title type="html">Ansible 使用笔记（待补充）</title><link href="/ansible/2018/01/04/base-of-ansible/" rel="alternate" type="text/html" title="Ansible 使用笔记（待补充）" /><published>2018-01-04T00:00:00+08:00</published><updated>2018-01-04T00:00:00+08:00</updated><id>/ansible/2018/01/04/base-of-ansible</id><content type="html" xml:base="/ansible/2018/01/04/base-of-ansible/"><![CDATA[<h1 id="useage">useage</h1>]]></content><author><name>Dylan Jiang</name></author><category term="ansible" /><category term="ansible" /><summary type="html"><![CDATA[这篇笔记目前只有提纲。]]></summary></entry><entry><title type="html">Docker 常用命令与部署实例</title><link href="/docker/2018/01/04/basic-of-docker/" rel="alternate" type="text/html" title="Docker 常用命令与部署实例" /><published>2018-01-04T00:00:00+08:00</published><updated>2018-01-04T00:00:00+08:00</updated><id>/docker/2018/01/04/basic-of-docker</id><content type="html" xml:base="/docker/2018/01/04/basic-of-docker/"><![CDATA[<h2 id="install">install</h2>
+
+<ul>
+  <li><a href="https://stackoverflow.com/questions/43869867/installing-docker-17-version-on-centos-7">centos 7</a></li>
+</ul>
+
+<div class="language-shell highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="nv">$ </span>wget <span class="nt">-qO-</span> https://get.docker.com/ | sh
+</code></pre></div></div>
+
+<ul>
+  <li><a href="https://docs.docker.com/engine/installation/linux/docker-ce/ubuntu/#install-using-the-repository">Ubuntu</a></li>
+</ul>
+
+<div class="language-shell highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="nv">$ </span>curl <span class="nt">-fsSL</span> get.docker.com <span class="nt">-o</span> get-docker.sh
+<span class="nv">$ </span><span class="nb">sudo </span>sh get-docker.sh
+</code></pre></div></div>
+
+<h2 id="cmd">cmd</h2>
+
+<div class="language-shell highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="c">#启动docker damon</span>
+<span class="nb">sudo </span>service docker start
+
+<span class="c">#新建容器并启动</span>
+docker run <span class="o">{</span>image-id<span class="o">}</span>
+
+<span class="c">#启动/停止/重启容器</span>
+docker start/stop/restart <span class="o">{</span>container-id<span class="o">}</span>
+
+<span class="c">#搜索镜像</span>
+docker search <span class="o">{</span>image-name<span class="o">}</span>
+
+<span class="c">#查看正在运行的容器</span>
+docker ps
+
+<span class="c">#查看曾经运行过的容器</span>
+docker ps <span class="nt">-a</span>
+
+<span class="c">#删除本地镜像</span>
+docker rmi <span class="o">{</span>image-id<span class="o">}</span>
+docker image <span class="nb">rm</span> <span class="nt">-f</span> <span class="o">{</span>image-id<span class="o">}</span>
+
+<span class="c">#删除容器</span>
+docker <span class="nb">rm</span> <span class="o">{</span>container-id<span class="o">}</span>
+
+<span class="c">#重命名容器</span>
+docker rename old_name new_name
+
+<span class="c">#查看容器cpu等占用情况</span>
+docker stats <span class="nt">-a</span>
+
+<span class="c">#查看docker运行日志</span>
+docker logs <span class="nt">-f</span> <span class="o">{</span>container-id<span class="o">}</span>
+
+<span class="c">#进入容器bash</span>
+docker <span class="nb">exec</span> <span class="nt">-it</span> <span class="o">{</span>container-id<span class="o">}</span> /bin/bash
+<span class="c"># docker exec -it {container-id} sh</span>
+<span class="c"># docker attach {container-id} #not recommended</span>
+
+<span class="c">#新增映射端口</span>
+docker stop test01
+docker commit test01 test02
+docker run <span class="nt">-p</span> 8080:8080 <span class="nt">-td</span> test02
+
+<span class="c">#保存镜像到本地</span>
+docker save <span class="o">{</span>image-id<span class="o">}</span> <span class="o">&gt;</span> <span class="o">{</span>file-name<span class="o">}</span>
+<span class="nb">sudo </span>docker save busybox <span class="o">&gt;</span> /root/busybox.tar
+<span class="nb">sudo </span>docker save busybox <span class="o">&gt;</span> /root/busybox.tar busybox:latest
+<span class="c">#加载本地镜像</span>
+docker load <span class="nt">-i</span> <span class="o">{</span>file-name<span class="o">}</span>
+docker load &lt; <span class="o">{</span>file-name<span class="o">}</span>
+docker load &lt; /root/busybox.tar
+
+<span class="c">#打tag</span>
+docker tag <span class="o">{</span>IMAGE_ID<span class="o">}</span> <span class="o">{</span>REPOSITORY<span class="o">}</span>:<span class="o">{</span>TAG<span class="o">}</span>
+
+<span class="c">#磁盘清理</span>
+<span class="c">#https://stackoverflow.com/questions/32723111/how-to-remove-old-and-unused-docker-images</span>
+docker system prune <span class="nt">-a</span>
+<span class="c">#You also have:</span>
+docker image prune
+docker container prune
+docker network prune
+docker volume prune
+
+<span class="c">#登录 （注意区分uid和邮箱）</span>
+docker login
+</code></pre></div></div>
+
+<h2 id="action">action</h2>
+
+<div class="language-shell highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="c"># 创建数据卷(not recommended)</span>
+docker volume create <span class="nt">--name</span> <span class="o">{</span>volume-name<span class="o">}</span>
+
+<span class="c"># 安装gitlab</span>
+<span class="c"># https://docs.gitlab.com/omnibus/docker/README.html</span>
+<span class="nb">sudo </span>docker run <span class="nt">--detach</span> <span class="se">\</span>
+    <span class="nt">--hostname</span> <span class="o">{</span><span class="nb">hostname</span><span class="o">}</span> <span class="se">\</span>
+    <span class="nt">--publish</span> 443:443 <span class="nt">--publish</span> 80:80 <span class="nt">--publish</span> 22:22 <span class="se">\</span>
+    <span class="nt">--name</span> gitlab <span class="se">\</span>
+    <span class="nt">--restart</span> always <span class="se">\</span>
+    <span class="nt">--volume</span> /srv/gitlab/config:/etc/gitlab <span class="se">\</span>
+    <span class="nt">--volume</span> /srv/gitlab/logs:/var/log/gitlab <span class="se">\</span>
+    <span class="nt">--volume</span> /srv/gitlab/data:/var/opt/gitlab <span class="se">\</span>
+    gitlab/gitlab-ce:9.3.11-ce.0
+
+<span class="c"># 安装nexus</span>
+docker volume create <span class="nt">--name</span> nexus-data
+
+docker run <span class="nt">-d</span> <span class="se">\</span>
+    <span class="nt">-p</span> 8081:8081 <span class="se">\</span>
+    <span class="nt">--name</span> nexus <span class="se">\</span>
+    <span class="nt">-v</span> nexus-data:/nexus-data <span class="se">\</span>
+    sonatype/nexus3
+
+<span class="c"># 安装influxDB</span>
+<span class="c"># 生成默认配置文件：</span>
+docker run <span class="nt">--rm</span> influxdb influxd config <span class="o">&gt;</span> influxdb.conf
+
+<span class="c"># 创建influxDB容器：</span>
+docker run <span class="nt">--name</span> influxdb <span class="nt">-d</span> <span class="se">\</span>
+      <span class="nt">-p</span> 8086:8086 <span class="se">\</span>
+      <span class="nt">-p</span> 8083:8083 <span class="se">\</span>
+      <span class="nt">-p</span> 2003:2003 <span class="se">\</span>
+      <span class="nt">--restart</span> always <span class="se">\</span>
+      <span class="nt">-e</span> <span class="nv">INFLUXDB_ADMIN_ENABLED</span><span class="o">=</span><span class="nb">true</span> <span class="se">\</span>
+      <span class="nt">-e</span> <span class="nv">INFLUXDB_GRAPHITE_ENABLED</span><span class="o">=</span><span class="nb">true</span> <span class="se">\</span>
+      <span class="nt">-e</span> <span class="nv">INFLUXDB_HTTP_AUTH_ENABLED</span><span class="o">=</span><span class="nb">true</span> <span class="se">\</span>
+      <span class="nt">-e</span> <span class="nv">INFLUXDB_ADMIN_USER</span><span class="o">=</span>admin <span class="se">\</span>
+      <span class="nt">-e</span> <span class="nv">INFLUXDB_ADMIN_PASSWORD</span><span class="o">=</span><span class="s1">'123456'</span> <span class="se">\</span>
+      <span class="nt">-e</span> <span class="nv">INFLUXDB_READ_USER</span><span class="o">=</span>reader <span class="se">\</span>
+      <span class="nt">-e</span> <span class="nv">INFLUXDB_READ_USER_PASSWORD</span><span class="o">=</span><span class="s1">'123456'</span> <span class="se">\</span>
+      <span class="nt">-v</span> /mnt/influxdb:/var/lib/influxdb <span class="se">\</span>
+      <span class="nt">-v</span> /mnt/influxdb/influxdb.conf:/etc/influxdb/influxdb.conf:ro <span class="se">\</span>
+      influxdb <span class="nt">-config</span> /etc/influxdb/influxdb.conf
+</code></pre></div></div>]]></content><author><name>Dylan Jiang</name></author><category term="docker" /><category term="docker" /><summary type="html"><![CDATA[查看日志、导出镜像、挂载数据卷，以及用 Docker 部署 GitLab、Nexus 和 InfluxDB。]]></summary></entry><entry><title type="html">初探前端：从 Weex 到 Vue.js</title><link href="/front-end/2017/11/01/basic-of-front-end/" rel="alternate" type="text/html" title="初探前端：从 Weex 到 Vue.js" /><published>2017-11-01T00:00:00+08:00</published><updated>2017-11-01T00:00:00+08:00</updated><id>/front-end/2017/11/01/basic-of-front-end</id><content type="html" xml:base="/front-end/2017/11/01/basic-of-front-end/"><![CDATA[<h2 id="weex">Weex</h2>
+
+<p>Weex是基于Vue.js的。</p>
+
+<p>Weex 表面上是一个客户端技术，但实际上它串联起了从本地开发环境到云端部署和分发的整个链路。</p>
+
+<p><strong>参考文档</strong></p>
+
+<p><a href="https://weex-project.io/cn/guide/intro/how-it-works.html">weex-project.io</a></p>
+
+<h3 id="原理">原理</h3>
+
+<p>开发者首先可以在本地像撰写 web 页面一样撰写一个 app 的页面，然后编译成一段 JavaScript 代码，形成 Weex 的一个 JS bundle；</p>
+
+<p>在云端，开发者可以把生成的 JS bundle 部署上去，然后通过网络请求或预下发的方式传递到用户的移动应用客户端；</p>
+
+<p>在移动应用客户端里，WeexSDK 会准备好一个 JavaScript 引擎，并且在用户打开一个 Weex 页面时执行相应的 JS bundle，并在执行过程中产生各种命令发送到 native 端进行的界面渲染或数据存储、网络通信、调用设备功能、用户交互响应等移动应用的场景实践</p>
+
+<p>同时，如果用户没有安装移动应用，他仍然可以在浏览器里打开一个相同的 web 页面，这个页面是使用相同的页面源代码，通过浏览器里的 JavaScript 引擎运行起来的。
+<img src="/assets/images/posts/2017-11-01-basic-of-front-end-1.png" alt="img" /></p>
+
+<p>Weex 的本地开发环境基于 web 开发体验而设计，web 开发者可以通过自己熟悉的 HTML/CSS/JavaScript 技术和语法实现移动应用的界面。</p>
+
+<p>如果你知道WebView，可以按照WebView的方式去理解Weex。但Weex并不是基于WebView，准确说和浏览器共通的是V8引擎而已。</p>
+
+<h2 id="vuejs">Vue.js</h2>
+
+<p>想必现在能看到我这篇文章的人，都是用着APP或者网页版在阅读吧。Vue.js就是一个用于搭建类似于网页版知乎这种表单项繁多、且内容需要根据用户的操作进行修改的网页版应用。</p>
+
+<p>基于HTML 的模板语法，允许开发者声明式地将DOM 绑定至底层Vue 实例的数据。</p>
+
+<p><strong>参考文档</strong></p>
+
+<p><a href="https://zhuanlan.zhihu.com/p/25659025">Vue.js新手入门指南</a></p>
+
+<p>Vue.js为什么能让基于网页的前端应用程序开发起来这么方便？ 因为Vue.js有声明式，响应式的数据绑定，与组件化的开发，并且还使用了Virtual DOM这个看名字就觉得高大上的技术。响应式的数据绑定是指vue.js会自动对页面中某些数据的变化做出响应。</p>
+
+<h2 id="webview">webView</h2>
+
+<p>WebView是手机中内置了一款高性能 webkit 内核浏览器，在 SDK 中封装的一个组件。没有提供地址栏和导航栏，WebView只是单纯的展示一个网页界面。在开发中经常都会用到。</p>
+
+<h2 id="javascript">JavaScript</h2>
+
+<p>我们常说的JS就是指JavaScript。</p>
+
+<p>JS是无处不在的脚本语言，还被封装了各种框架，如react.js、angular.js、vue.js、ext.js、iMAG.js、node.js等</p>
+
+<p>Angular，React，Vue，这三者其实面对的是同一个领域，那就是Web应用。</p>
+
+<p>这三者中，Angular的适用领域相对窄一些，React可以拓展到服务端、移动端Native部分，而Vue因为比较轻量，还能用于业务场景非常轻的页面中。</p>
+
+<p>其中，node.js又被称为后端js，和传统前端js相比，后端js需要掌握更多后端技术（比如web服务器原理等）。</p>]]></content><author><name>Dylan Jiang</name></author><category term="front-end" /><category term="front-end" /><category term="weex" /><category term="js" /><summary type="html"><![CDATA[一个 Vue.js 组件如何变成手机上的页面？从 Weex 说起，看看 WebView 和 JavaScript 的作用。]]></summary></entry><entry><title type="html">SOCKS5 协议简介</title><link href="/network/2017/09/24/socks5-protocol/" rel="alternate" type="text/html" title="SOCKS5 协议简介" /><published>2017-09-24T00:00:00+08:00</published><updated>2017-09-24T00:00:00+08:00</updated><id>/network/2017/09/24/socks5-protocol</id><content type="html" xml:base="/network/2017/09/24/socks5-protocol/"><![CDATA[<p><img src="/assets/images/posts/2017-09-24-socks5-protocol-1.png" alt="image.png" /></p>
+
+<p>最近项目中涉及到socket5协议，趁此机会补一下这一块的空缺。</p>
+
+<h2 id="什么是socks5">什么是socks5</h2>
+<p>或许你没听说过socks5，但你一定听说过ShadowSocks，ShadowSockS内部使用的正是socks5协议。</p>
+
+<p>socks是”SocketS”的缩写，因此socks5也叫sockets5。</p>
+
+<p>RFC地址：</p>
+
+<ul>
+  <li><a href="https://www.ietf.org/rfc/rfc1928.txt">rfc1928</a></li>
+  <li><a href="https://www.ietf.org/rfc/rfc1929.txt">rfc1929</a></li>
+</ul>
+
+<p>socks是一种网络传输协议，主要用于客户端与外网服务器之间通讯的中间传递。根据OSI七层模型来划分，SOCKS属于会话层协议，位于表示层与传输层之间。</p>
+
+<p>当防火墙后的客户端要访问外部的服务器时，就跟socks代理服务器连接。该协议设计之初是为了让有权限的用户可以穿过过防火墙的限制，使得高权限用户可以访问外部资源。经过10余年的时间，大量的网络应用程序都支持socks5代理。</p>
+
+<p>这个协议最初由David Koblas开发，而后由NEC的Ying-Da Lee将其扩展到版本4，最新协议是版本5，与前一版本相比，socks5做了以下增强：</p>
+
+<ul>
+  <li>增加对UDP协议的支持；</li>
+  <li>支持多种用户身份验证方式和通信加密方式；</li>
+  <li>修改了socks服务器进行域名解析的方法，使其更加优雅；</li>
+</ul>
+
+<h2 id="socks5使用场景">socks5使用场景</h2>
+<p>socks协议的设计初衷是在保证网络隔离的情况下，提高部分人员的网络访问权限，但是国内似乎很少有组织机构这样使用。一般情况下，大家都会使用更新的网络安全技术来达到相同的目的。</p>
+
+<p>但是由于socksCap32和PSD这类软件，人们找到了socks协议新的用途：突破网络通信限制，这和该协议的设计初衷正好相反。</p>
+
+<p>下面是两个典型的运用场景：</p>
+
+<ul>
+  <li>美国某网游的服务器仅允许本国的IP进行连接。非美国玩家为了突破这种限制，可以找一个该地区的socks5代理服务器，然后用PSD接管网游客户端，通过socks5代理服务器连接游戏服务器。这样游戏服务器就会认为该玩家的客户端位于本地区，从而允许该玩家进行游戏（在天朝也叫科学**，属于正向代理）。</li>
+</ul>
+
+<p><img src="/assets/images/posts/2017-09-24-socks5-protocol-2.png" alt="image.png" /></p>
+<ul>
+  <li>
+    <p>某服务器的防火墙仅允许部分端口（如http的80端口）通信，那么可以利用socks5协议和一个打开80端口监听的socks5服务器连接，从而可以连接公网上其他端口的服务器。利用一些额外的技术手段，甚至可以骗过内部的http代理服务器，这时在使用内网http代理上网的环境下也可以不受限制的使用网络服务，这称之为socks over HTTP（我们常说的穿墙）。</p>
+  </li>
+  <li>
+    <p>内网穿透：在大学里，学校给我们提供了很多服务器资源，我们可以在内网使用。但放寒假回家后，无法进入学校内网，也就无法连接上内网的服务器资源。解决办法：在公网的VPS上搭一个socks代理，并将内网的一台web服务器和该VPS的socks端口打通，通过这台web服务器便可以访问所有内网服务器资源（常见的花生壳nat穿透和这个类似）。
+<img src="/assets/images/posts/2017-09-24-socks5-protocol-3.png" alt="image.png" /></p>
+  </li>
+</ul>
+
+<p>当然，使用代理服务器后，将不可避免的出现通信延迟，所以应该尽量选择同网络（通运营商）、距离近的服务器。</p>
+
+<h2 id="与http代理的对比">与HTTP代理的对比</h2>
+
+<p>socks支持多种用户身份验证方式和通信加密方式。</p>
+
+<p>socks工作在比HTTP代理更低的网络层：socks使用握手协议来通知代理软件其客户端试图进行的连接socks，然后尽可能透明地进行操作，而常规代理可能会解释和重写报头（例如，使用另一种底层协议，例如FTP；然而，HTTP代理只是将HTTP请求转发到所需的HTTP服务器）。</p>
+
+<p>socks5代理支持转发UDP报文，而HTTP属于tcp协议，不支持UDP报文的转发。</p>
+
+<p>虽然HTTP代理有不同的使用模式，CONNECT方法允许转发TCP连接；然而，socks代理还可以转发UDP流量和反向代理，而HTTP代理不能。HTTP代理更适合HTTP协议，执行更高层次的过滤；socks不管应用层是什么协议，只要是传输层是TCP/UDP协议就可以代理。</p>
+
+<h2 id="socks5协议详解">socks5协议详解</h2>
+
+<h3 id="socks5认证协议">socks5认证协议</h3>
+
+<p><img src="/assets/images/posts/2017-09-24-socks5-protocol-4.png" alt="image.png" />
+在客户端、服务端协商好使用用户名密码认证后，客户端发出用户名密码，格式为：</p>
+
+<p><img src="/assets/images/posts/2017-09-24-socks5-protocol-5.png" alt="image.png" /></p>
+
+<ul>
+  <li>VER：鉴定协议版本</li>
+  <li>ULEN：用户名长度</li>
+  <li>UNAME：用户名</li>
+  <li>PLEN：密码长度</li>
+  <li>PASSWD：密码</li>
+</ul>
+
+<p>服务器鉴定后发出如下回应：</p>
+
+<p><img src="/assets/images/posts/2017-09-24-socks5-protocol-6.png" alt="image.png" /></p>
+
+<ul>
+  <li>VER：鉴定协议版本</li>
+  <li>STATUS：鉴定状态</li>
+</ul>
+
+<p>其中鉴定状态 0x00 表示成功，0x01 表示失败。</p>
+
+<h3 id="socks5传输协议">socks5传输协议</h3>
+
+<p>创建与socks5服务器的TCP连接后，客户端需要先发送请求来协商版本及认证方式，格式为：
+<img src="/assets/images/posts/2017-09-24-socks5-protocol-7.png" alt="image.png" /></p>
+
+<ul>
+  <li>VER：socks版本（在socks5中是0x05）；</li>
+  <li>NMETHODS：在METHODS字段中出现的方法的数目；</li>
+  <li>METHODS：客户端支持的认证方式列表，每个方法占1字节。</li>
+</ul>
+
+<p>服务器从客户端提供的方法中选择一个最优的方法并通过以下消息通知客户端（贪心算法：双方都支持、安全性最高）：</p>
+
+<p><img src="/assets/images/posts/2017-09-24-socks5-protocol-8.png" alt="image.png" /></p>
+
+<ul>
+  <li>VER：socks版本（在socks5中是0x05）；</li>
+  <li>METHOD：服务端选中的方法（若返回0xFF表示没有方法被选中，客户端需要关闭连接）；</li>
+</ul>
+
+<p>METHOD字段的值可以取如下值：</p>
+
+<ul>
+  <li>X’00’ NO AUTHENTICATION REQUIRED</li>
+  <li>X’01’ GSSAPI</li>
+  <li>X’02’ USERNAME/PASSWORD</li>
+  <li>X’03’ to X’7F’ IANA ASSIGNED</li>
+  <li>X’80’ to X’FE’ RESERVED FOR PRIVATE METHODS</li>
+  <li>X’FF’ NO ACCEPTABLE METHODS</li>
+</ul>
+
+<p>之后客户端和服务端根据选定的认证方式执行对应的认证。认证结束后客户端就可以发送请求信息（如果认证方法有特殊封装要求，请求必须按照方法所定义的方式进行封装）。</p>
+
+<p>socks5请求格式：</p>
+
+<p><img src="/assets/images/posts/2017-09-24-socks5-protocol-9.png" alt="image.png" /></p>
+
+<ul>
+  <li>VER：socks版本（在socks5中是0x05）</li>
+  <li>CMD：SOCK的命令码：
+    <ul>
+      <li>CONNECT X’01’</li>
+      <li>BIND X’02’</li>
+      <li>UDP ASSOCIATE X’03’</li>
+    </ul>
+  </li>
+  <li>RSV：保留字段</li>
+  <li>ATYP：地址类型：
+    <ul>
+      <li>IP V4地址: X’01’</li>
+      <li>域名地址: X’03’</li>
+      <li>IP V6地址: X’04’</li>
+    </ul>
+  </li>
+  <li>
+    <p>DST.ADDR：目的地址</p>
+  </li>
+  <li>DST.PORT：目的端口</li>
+</ul>
+
+<p>服务器按以下格式回应客户端的请求：</p>
+
+<p><img src="/assets/images/posts/2017-09-24-socks5-protocol-10.png" alt="image.png" /></p>
+
+<ul>
+  <li>VER：socks版本（在socks5中是0x05）</li>
+  <li>REP：应答状态码：
+    <ul>
+      <li>X’00’ succeeded</li>
+      <li>X’01’ general socks server failure</li>
+      <li>X’02’ connection not allowed by ruleset</li>
+      <li>X’03’ Network unreachable</li>
+      <li>X’04’ Host unreachable</li>
+      <li>X’05’ Connection refused</li>
+      <li>X’06’ TTL expired</li>
+      <li>X’07’ Command not supported</li>
+      <li>X’08’ Address type not supported</li>
+      <li>X’09’ to X’FF’ unassigned</li>
+    </ul>
+  </li>
+  <li>RSV：保留字段（需设置为X’00’）</li>
+  <li>ATYP：地址类型：
+    <ul>
+      <li>IP V4 address: X’01’</li>
+      <li>DOMAINNAME: X’03’</li>
+      <li>IP V6 address: X’04’</li>
+    </ul>
+  </li>
+  <li>BND.ADDR：服务器绑定的地址</li>
+  <li>BND.PORT：服务器绑定的端口</li>
+</ul>
+
+<p>如果被选中的方法包括有认证信息的封装、完整性和/或机密性相关检查，则server端在发送响应包时也需要把这些响应消息封装进去。</p>
+
+<h2 id="socks相关工具">SOCKS相关工具</h2>
+
+<h3 id="socks服务器">SOCKS服务器</h3>
+
+<p>部分SOCKS服务器软件：</p>
+
+<ul>
+  <li>Dante Socks Server，<a href="http://www.inet.no/dante">http://www.inet.no/dante</a></li>
+  <li>Java Socks Server，<a href="http://jsocks.sourceforge.net/">http://jsocks.sourceforge.net</a></li>
+  <li>Socks4 Server，<a href="https://archive.is/20130502024508/">https://archive.is/20130502024508/</a></li>
+  <li>SS5 Socks Server，<a href="http://ss5.sourceforge.net/">http://ss5.sourceforge.net</a></li>
+  <li>TcpToute2，<a href="https://github.com/GameXG/TcpRoute2">https://github.com/GameXG/TcpRoute2</a></li>
+</ul>
+
+<h3 id="socks客户端">SOCKS客户端</h3>
+
+<p>一般情况下应用程序会内嵌对SOCKS协议的支持。</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>客户端</th>
+      <th>许可证</th>
+      <th>版本</th>
+      <th>发布日期</th>
+      <th>平台</th>
+      <th>支持协议</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Dante client</td>
+      <td><a href="https://zh.wikipedia.org/wiki/BSD%E8%AE%B8%E5%8F%AF%E8%AF%81">BSD/CMU</a></td>
+      <td>1.1.18</td>
+      <td>09/2005</td>
+      <td>Linux</td>
+      <td>v4, v5</td>
+    </tr>
+    <tr>
+      <td>FreeCap</td>
+      <td><a href="https://zh.wikipedia.org/wiki/GPL">GPL</a></td>
+      <td>3.18</td>
+      <td>02/2005</td>
+      <td>Windows</td>
+      <td>-</td>
+    </tr>
+    <tr>
+      <td>Hummingbird socks</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>Windows</td>
+      <td>-</td>
+    </tr>
+    <tr>
+      <td>ProxyCap</td>
+      <td>-</td>
+      <td>2.03</td>
+      <td>-</td>
+      <td>Windows</td>
+      <td>-</td>
+    </tr>
+    <tr>
+      <td>SocksCap</td>
+      <td>Non-Comercial home use</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>v5</td>
+    </tr>
+    <tr>
+      <td>Super Socks5Cap</td>
+      <td>-</td>
+      <td>1.5.3</td>
+      <td>-</td>
+      <td>Windows</td>
+      <td>-</td>
+    </tr>
+    <tr>
+      <td>tsocks</td>
+      <td>GPL</td>
+      <td>1.8</td>
+      <td>10/2002</td>
+      <td>-</td>
+      <td>-</td>
+    </tr>
+    <tr>
+      <td>nylon</td>
+      <td>-</td>
+      <td>-</td>
+      <td>06/2003</td>
+      <td><a href="https://zh.wikipedia.org/wiki/OpenBSD">OpenBSD</a></td>
+      <td>-</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2 id="python实现socks5代理">python实现socks5代理</h2>
+<p>为了方便，我们直接使用python中的<code class="language-plaintext highlighter-rouge">SocketServer</code>库，直接运行以下程序即可在本机建立了一个socks5的代理服务器：</p>
+
+<div class="language-python highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="kn">import</span> <span class="nn">socket</span><span class="p">,</span> <span class="n">sys</span><span class="p">,</span> <span class="n">select</span><span class="p">,</span> <span class="n">SocketServer</span><span class="p">,</span> <span class="n">struct</span><span class="p">,</span> <span class="n">time</span>
+
+
+<span class="k">class</span> <span class="nc">ThreadingTCPServer</span><span class="p">(</span><span class="n">SocketServer</span><span class="p">.</span><span class="n">ThreadingMixIn</span><span class="p">,</span> <span class="n">SocketServer</span><span class="p">.</span><span class="n">TCPServer</span><span class="p">):</span> <span class="k">pass</span>
+
+
+<span class="k">def</span> <span class="nf">handle_tcp</span><span class="p">(</span><span class="n">sock</span><span class="p">,</span> <span class="n">remote</span><span class="p">):</span>
+    <span class="n">fdset</span> <span class="o">=</span> <span class="p">[</span><span class="n">sock</span><span class="p">,</span> <span class="n">remote</span><span class="p">]</span>
+    <span class="k">while</span> <span class="bp">True</span><span class="p">:</span>
+        <span class="n">r</span><span class="p">,</span> <span class="n">w</span><span class="p">,</span> <span class="n">e</span> <span class="o">=</span> <span class="n">select</span><span class="p">.</span><span class="n">select</span><span class="p">(</span><span class="n">fdset</span><span class="p">,</span> <span class="p">[],</span> <span class="p">[])</span>
+        <span class="k">if</span> <span class="n">sock</span> <span class="ow">in</span> <span class="n">r</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">remote</span><span class="p">.</span><span class="n">send</span><span class="p">(</span><span class="n">sock</span><span class="p">.</span><span class="n">recv</span><span class="p">(</span><span class="mi">4096</span><span class="p">))</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">:</span> <span class="k">break</span>
+        <span class="k">if</span> <span class="n">remote</span> <span class="ow">in</span> <span class="n">r</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">sock</span><span class="p">.</span><span class="n">send</span><span class="p">(</span><span class="n">remote</span><span class="p">.</span><span class="n">recv</span><span class="p">(</span><span class="mi">4096</span><span class="p">))</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">:</span> <span class="k">break</span>
+
+
+<span class="k">class</span> <span class="nc">Socks5Server</span><span class="p">(</span><span class="n">SocketServer</span><span class="p">.</span><span class="n">StreamRequestHandler</span><span class="p">):</span>
+
+    <span class="k">def</span> <span class="nf">handle</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="k">print</span><span class="p">(</span><span class="s">'socks connection from '</span><span class="p">,</span> <span class="bp">self</span><span class="p">.</span><span class="n">client_address</span><span class="p">)</span>
+            <span class="n">sock</span> <span class="o">=</span> <span class="bp">self</span><span class="p">.</span><span class="n">connection</span>
+            <span class="c1"># 1. Version
+</span>            <span class="n">sock</span><span class="p">.</span><span class="n">recv</span><span class="p">(</span><span class="mi">262</span><span class="p">)</span>
+            <span class="n">sock</span><span class="p">.</span><span class="n">send</span><span class="p">(</span><span class="sa">b</span><span class="s">"</span><span class="se">\x05\x00</span><span class="s">"</span><span class="p">);</span>
+            <span class="c1"># 2. Request
+</span>            <span class="n">data</span> <span class="o">=</span> <span class="bp">self</span><span class="p">.</span><span class="n">rfile</span><span class="p">.</span><span class="n">read</span><span class="p">(</span><span class="mi">4</span><span class="p">)</span>
+            <span class="n">mode</span> <span class="o">=</span> <span class="nb">ord</span><span class="p">(</span><span class="n">data</span><span class="p">[</span><span class="mi">1</span><span class="p">])</span>
+            <span class="n">addrtype</span> <span class="o">=</span> <span class="nb">ord</span><span class="p">(</span><span class="n">data</span><span class="p">[</span><span class="mi">3</span><span class="p">])</span>
+            <span class="k">if</span> <span class="n">addrtype</span> <span class="o">==</span> <span class="mi">1</span><span class="p">:</span>  <span class="c1"># IPv4
+</span>                <span class="n">addr</span> <span class="o">=</span> <span class="n">socket</span><span class="p">.</span><span class="n">inet_ntoa</span><span class="p">(</span><span class="bp">self</span><span class="p">.</span><span class="n">rfile</span><span class="p">.</span><span class="n">read</span><span class="p">(</span><span class="mi">4</span><span class="p">))</span>
+            <span class="k">elif</span> <span class="n">addrtype</span> <span class="o">==</span> <span class="mi">3</span><span class="p">:</span>  <span class="c1"># Domain name
+</span>                <span class="n">addr</span> <span class="o">=</span> <span class="bp">self</span><span class="p">.</span><span class="n">rfile</span><span class="p">.</span><span class="n">read</span><span class="p">(</span><span class="nb">ord</span><span class="p">(</span><span class="n">sock</span><span class="p">.</span><span class="n">recv</span><span class="p">(</span><span class="mi">1</span><span class="p">)[</span><span class="mi">0</span><span class="p">]))</span>
+            <span class="n">port</span> <span class="o">=</span> <span class="n">struct</span><span class="p">.</span><span class="n">unpack</span><span class="p">(</span><span class="s">'&gt;H'</span><span class="p">,</span> <span class="bp">self</span><span class="p">.</span><span class="n">rfile</span><span class="p">.</span><span class="n">read</span><span class="p">(</span><span class="mi">2</span><span class="p">))</span>
+            <span class="n">reply</span> <span class="o">=</span> <span class="sa">b</span><span class="s">"</span><span class="se">\x05\x00\x00\x01</span><span class="s">"</span>
+            <span class="k">try</span><span class="p">:</span>
+                <span class="k">if</span> <span class="n">mode</span> <span class="o">==</span> <span class="mi">1</span><span class="p">:</span>  <span class="c1"># 1. Tcp connect
+</span>                    <span class="n">remote</span> <span class="o">=</span> <span class="n">socket</span><span class="p">.</span><span class="n">socket</span><span class="p">(</span><span class="n">socket</span><span class="p">.</span><span class="n">AF_INET</span><span class="p">,</span> <span class="n">socket</span><span class="p">.</span><span class="n">SOCK_STREAM</span><span class="p">)</span>
+                    <span class="n">remote</span><span class="p">.</span><span class="n">connect</span><span class="p">((</span><span class="n">addr</span><span class="p">,</span> <span class="n">port</span><span class="p">[</span><span class="mi">0</span><span class="p">]))</span>
+                    <span class="k">print</span><span class="p">(</span><span class="s">'Tcp connect to'</span><span class="p">,</span> <span class="n">addr</span><span class="p">,</span> <span class="n">port</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span>
+                <span class="k">else</span><span class="p">:</span>
+                    <span class="n">reply</span> <span class="o">=</span> <span class="sa">b</span><span class="s">"</span><span class="se">\x05\x07\x00\x01</span><span class="s">"</span>  <span class="c1"># Command not supported
+</span>                <span class="n">local</span> <span class="o">=</span> <span class="n">remote</span><span class="p">.</span><span class="n">getsockname</span><span class="p">()</span>
+                <span class="n">reply</span> <span class="o">+=</span> <span class="n">socket</span><span class="p">.</span><span class="n">inet_aton</span><span class="p">(</span><span class="n">local</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span> <span class="o">+</span> <span class="n">struct</span><span class="p">.</span><span class="n">pack</span><span class="p">(</span><span class="s">"&gt;H"</span><span class="p">,</span> <span class="n">local</span><span class="p">[</span><span class="mi">1</span><span class="p">])</span>
+            <span class="k">except</span> <span class="n">socket</span><span class="p">.</span><span class="n">error</span><span class="p">:</span>
+                <span class="c1"># Connection refused
+</span>                <span class="n">reply</span> <span class="o">=</span> <span class="s">'</span><span class="se">\x05\x05\x00\x01\x00\x00\x00\x00\x00\x00</span><span class="s">'</span>
+            <span class="n">sock</span><span class="p">.</span><span class="n">send</span><span class="p">(</span><span class="n">reply</span><span class="p">)</span>
+            <span class="c1"># 3. Transfering
+</span>            <span class="k">if</span> <span class="n">reply</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">==</span> <span class="s">'</span><span class="se">\x00</span><span class="s">'</span><span class="p">:</span>  <span class="c1"># Success
+</span>                <span class="k">if</span> <span class="n">mode</span> <span class="o">==</span> <span class="mi">1</span><span class="p">:</span>  <span class="c1"># 1. Tcp connect
+</span>                    <span class="n">handle_tcp</span><span class="p">(</span><span class="n">sock</span><span class="p">,</span> <span class="n">remote</span><span class="p">)</span>
+        <span class="k">except</span> <span class="n">socket</span><span class="p">.</span><span class="n">error</span><span class="p">:</span>
+            <span class="k">print</span><span class="p">(</span><span class="s">'socket error'</span><span class="p">)</span>
+
+
+<span class="k">def</span> <span class="nf">main</span><span class="p">():</span>
+    <span class="n">server</span> <span class="o">=</span> <span class="n">ThreadingTCPServer</span><span class="p">((</span><span class="s">''</span><span class="p">,</span> <span class="mi">1080</span><span class="p">),</span> <span class="n">Socks5Server</span><span class="p">)</span>
+    <span class="n">server</span><span class="p">.</span><span class="n">serve_forever</span><span class="p">()</span>
+
+
+<span class="k">if</span> <span class="n">__name__</span> <span class="o">==</span> <span class="s">'__main__'</span><span class="p">:</span>
+    <span class="n">main</span><span class="p">()</span>
+</code></pre></div></div>
+
+<p>客户端实现代码：</p>
+
+<div class="language-python highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="kn">import</span> <span class="nn">socket</span><span class="p">,</span> <span class="n">socks</span><span class="p">,</span> <span class="n">requests</span>
+
+
+<span class="k">def</span> <span class="nf">main</span><span class="p">():</span>
+    <span class="n">socks</span><span class="p">.</span><span class="n">set_default_proxy</span><span class="p">(</span><span class="n">socks</span><span class="p">.</span><span class="n">SOCKS5</span><span class="p">,</span> <span class="s">"127.0.0.1"</span><span class="p">,</span> <span class="mi">1080</span><span class="p">)</span>
+    <span class="n">socket</span><span class="p">.</span><span class="n">socket</span> <span class="o">=</span> <span class="n">socks</span><span class="p">.</span><span class="n">socksocket</span>
+    <span class="k">print</span><span class="p">(</span><span class="n">requests</span><span class="p">.</span><span class="n">get</span><span class="p">(</span><span class="s">'http://127.0.0.1:1080'</span><span class="p">).</span><span class="n">text</span><span class="p">)</span>
+
+
+<span class="k">if</span> <span class="n">__name__</span> <span class="o">==</span> <span class="s">'__main__'</span><span class="p">:</span>
+    <span class="n">main</span><span class="p">()</span>
+</code></pre></div></div>
+<h2 id="参考文献">参考文献</h2>
+
+<ul>
+  <li><a href="https://www.ietf.org/rfc/rfc1929.txt">rfc1929</a>, <a href="https://www.ietf.org/rfc/rfc1928.txt">rfc1928</a></li>
+  <li><a href="http://www.cnblogs.com/yinzhengjie/p/7357860.html">HTTP协议和SOCKS5协议</a></li>
+  <li><a href="http://blog.csdn.net/cuiyifang/article/details/8784394">socket4和socket5的区别</a></li>
+  <li><a href="http://www.mojidong.com/network/2015/03/07/socket5-1/">socket5 协议学习与实现(一)</a></li>
+  <li><a href="https://wrfly.kfd.me/SOCKS%E4%BB%A3%E7%90%86%E5%92%8CHTTP%E4%BB%A3%E7%90%86%E7%9A%84%E5%8C%BA%E5%88%AB/">Socks代理和http代理的区别</a></li>
+</ul>]]></content><author><name>Dylan Jiang</name></author><category term="network" /><category term="socks5" /><summary type="html"><![CDATA[SOCKS5 和 HTTP 代理有什么不同？通过协议报文，梳理客户端从协商认证到建立连接的过程。]]></summary></entry></feed>
